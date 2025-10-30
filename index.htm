@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sea Battle Probability</title>
+<h2>T4RI5</h2>
+<style>
+body { 
+  font-family: Arial; 
+  text-align: center; 
+  background: #f0f0f0; 
+  color: #333; 
+}
+
+#grid { 
+  display: grid; 
+  grid-template-columns: repeat(9, 50px); 
+  grid-gap: 4px; 
+  justify-content: center; 
+  margin-top: 20px; 
+}
+
+.cell {
+  width: 50px; 
+  height: 50px; 
+  background: #ddd;       
+  color: #333;            
+  border-radius: 6px;
+  display: flex; 
+  justify-content: center; 
+  align-items: center; 
+  font-size: 14px; 
+  cursor: pointer;
+  user-select: none;
+  font-weight: bold;
+}
+
+.hit { background: #e74c3c; color: white; }
+.sink { background: #555; color: white; }
+.miss { background: #3498db; color: white; }
+
+/* Highest probability text for empty cells only */
+.high-prob { 
+  color: #27ae60 !important;  
+}
+
+body.dark-mode {
+  background: #101820;
+  color: #f0f0f0;
+}
+
+body.dark-mode .cell {
+  background: #2a2a2a;
+  color: #f0f0f0;
+}
+
+body.dark-mode .hit { background: #e74c3c; color: white; }
+body.dark-mode .sink { background: #555; color: white; }
+body.dark-mode .miss { background: #3498db; color: white; }
+body.dark-mode .high-prob { color: #27ae60 !important; }
+
+#darkModeBtn {
+  margin-top: 15px;
+  padding: 8px 16px;
+  font-size: 14px;
+  cursor: pointer;
+  border-radius: 6px;
+  border: none;
+  background: #3498db;
+  color: white;
+}
+</style>
+</head>
+<body>
+
+<h1>Sea Battle Probability (9x9)</h1>
+<button id="darkModeBtn">Toggle Dark Mode</button>
+<p>Click a cell to cycle: <b>Empty → Hit → Sink → Miss → Empty</b></p>
+<div id="grid"></div>
+
+<script>
+const size = 9;
+const grid = document.getElementById("grid");
+const cells = [];
+const ships = [
+  { length: 4, count: 3 }, 
+  { length: 3, count: 5 }  
+];
+
+for (let r = 0; r < size; r++) {
+  cells[r] = [];
+  for (let c = 0; c < size; c++) {
+    const cell = document.createElement("div");
+    cell.classList.add("cell");
+    cell.dataset.state = "empty";
+    cell.dataset.row = r;
+    cell.dataset.col = c;
+
+    cell.addEventListener("click", () => {
+      cycleState(cell);
+      updateProbabilities();
+    });
+
+    grid.appendChild(cell);
+    cells[r][c] = cell;
+  }
+}
+
+document.getElementById("darkModeBtn").addEventListener("click", () => {
+  document.body.classList.toggle("dark-mode");
+});
+
+function cycleState(cell) {
+  const states = ["empty", "hit", "sink", "miss"];
+  let index = states.indexOf(cell.dataset.state);
+  index = (index + 1) % states.length;
+  setState(cell, states[index]);
+}
+
+function setState(cell, state) {
+  cell.dataset.state = state;
+  cell.classList.remove("hit", "sink", "miss");
+  if (state === "hit") cell.classList.add("hit");
+  if (state === "sink") cell.classList.add("sink");
+  if (state === "miss") cell.classList.add("miss");
+}
+
+function blockImpossibleCells() {
+  const blocked = new Set();
+  const visited = Array(size).fill().map(() => Array(size).fill(false));
+
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      if (cells[r][c].dataset.state === "sink") {
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            const nr = r + dr, nc = c + dc;
+            if (nr < 0 || nr >= size || nc < 0 || nc >= size) continue;
+            blocked.add(`${nr},${nc}`);
+          }
+        }
+      }
+    }
+  }
+
+  function dfs(r, c, cluster) {
+    if (r < 0 || r >= size || c < 0 || c >= size) return;
+    if (visited[r][c]) return;
+    if (cells[r][c].dataset.state !== "hit") return;
+    visited[r][c] = true;
+    cluster.push([r, c]);
+    dfs(r+1, c, cluster);
+    dfs(r-1, c, cluster);
+    dfs(r, c+1, cluster);
+    dfs(r, c-1, cluster);
+  }
+
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      if (cells[r][c].dataset.state === "hit" && !visited[r][c]) {
+        const cluster = [];
+        dfs(r, c, cluster);
+
+        if (cluster.length === 1) {
+          const [hr, hc] = cluster[0];
+          for (let dr of [-1,1]) {
+            for (let dc of [-1,1]) {
+              const nr = hr + dr, nc = hc + dc;
+              if (nr < 0 || nr >= size || nc < 0 || nc >= size) continue;
+              blocked.add(`${nr},${nc}`);
+            }
+          }
+        } else {
+          const rows = cluster.map(([r,_]) => r);
+          const cols = cluster.map(([_,c]) => c);
+          const horizontal = new Set(rows).size === 1;
+          const vertical = new Set(cols).size === 1;
+
+          cluster.forEach(([r, c]) => {
+            for (let dr = -1; dr <= 1; dr++) {
+              for (let dc = -1; dc <= 1; dc++) {
+                const nr = r + dr, nc = c + dc;
+                if (nr < 0 || nr >= size || nc < 0 || nc >= size) continue;
+                if (horizontal && nr !== r) blocked.add(`${nr},${nc}`);
+                if (vertical && nc !== c) blocked.add(`${nr},${nc}`);
+                if (!horizontal && !vertical) blocked.add(`${nr},${nc}`);
+              }
+            }
+          });
+        }
+      }
+    }
+  }
+
+  return blocked;
+}
+
+function updateProbabilities() {
+  const probs = Array(size).fill().map(() => Array(size).fill(0));
+  let totalPlacements = 0;
+  const blockedCells = blockImpossibleCells();
+
+  ships.forEach(ship => {
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        if (c + ship.length <= size && canPlace(r, c, ship.length, 0, 1, blockedCells)) {
+          totalPlacements++;
+          for (let i = 0; i < ship.length; i++) probs[r][c+i]++;
+        }
+        if (r + ship.length <= size && canPlace(r, c, ship.length, 1, 0, blockedCells)) {
+          totalPlacements++;
+          for (let i = 0; i < ship.length; i++) probs[r+i][c]++;
+        }
+      }
+    }
+  });
+
+  const percentProbs = Array(size).fill().map(() => Array(size).fill(0));
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      percentProbs[r][c] = totalPlacements ? probs[r][c] / totalPlacements : 0;
+    }
+  }
+
+  let maxProb = 0;
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      if (!blockedCells.has(`${r},${c}`) && cells[r][c].dataset.state === "empty") {
+        maxProb = Math.max(maxProb, percentProbs[r][c]);
+      }
+    }
+  }
+
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      const cell = cells[r][c];
+
+      // Remove highlight only from empty cells
+      if (cell.dataset.state === "empty") cell.classList.remove("high-prob");
+
+      if (cell.dataset.state === "hit") cell.textContent = "H";
+      else if (cell.dataset.state === "sink") cell.textContent = "S";
+      else if (cell.dataset.state === "miss") cell.textContent = "M";
+else {
+  const prob = percentProbs[r][c];
+  if (blockedCells.has(`${r},${c}`) || prob === 0) {
+    cell.textContent = "0%";
+  } else {
+    const span = document.createElement("span");
+    span.textContent = Math.round(prob * 100) + "%";
+    if (Math.abs(prob - maxProb) < 0.0001) span.classList.add("high-prob");
+    cell.textContent = "";  // clear old content
+    cell.appendChild(span); // only this span gets green
+  }
+}
+
+    }
+  }
+}
+
+function canPlace(r, c, len, dr, dc, blocked) {
+  const coveredHits = new Set();
+  for (let i = 0; i < len; i++) {
+    const rr = r + i*dr, cc = c + i*dc;
+    if (rr >= size || cc >= size) return false;
+    const state = cells[rr][cc].dataset.state;
+    if (state === "miss" || state === "sink") return false;
+    if (state === "hit") coveredHits.add(`${rr},${cc}`);
+    if (blocked.has(`${rr},${cc}`)) return false;
+  }
+  for (let rr = 0; rr < size; rr++) {
+    for (let cc = 0; cc < size; cc++) {
+      if (cells[rr][cc].dataset.state === "hit" && !coveredHits.has(`${rr},${cc}`)) return false;
+    }
+  }
+  return true;
+}
+
+updateProbabilities();
+</script>
+
+</body>
+</html>
